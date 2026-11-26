@@ -33,10 +33,19 @@ jobs:
           (cd "$RUNNER_TEMP" && "./${{ matrix.asset }}" --appimage-extract >/dev/null)
           mkdir -p dist && mv "$RUNNER_TEMP/squashfs-root" dist/app
           ls dist/app/orca-ide dist/app/resources/node_modules/node-pty
+      - name: Probe Ubuntu mirrors
+        continue-on-error: true
+        run: |
+          grep -rh '^URIs\|^deb ' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null | sort -u || true
+          for u in http://archive.ubuntu.com/ubuntu/dists/focal/InRelease http://security.ubuntu.com/ubuntu/dists/focal-security/InRelease http://azure.archive.ubuntu.com/ubuntu/dists/focal/InRelease http://ports.ubuntu.com/ubuntu-ports/dists/focal/InRelease; do
+            curl -sS -o /dev/null --max-time 20 -w "$u %{http_code} %{time_total}s %{remote_ip}\n" "$u" || echo "$u FAILED"
+          done
+          docker run --rm ubuntu:20.04 bash -c 'cat /etc/apt/sources.list | grep -v "^#" | grep . | sort -u; timeout 60 apt-get update; echo status=$?' || true
       - name: Real smoke passes
         run: time node config/scripts/desktop-distribution/runtime-verification/run-linux-packaged-node-pty-floor-smoke.mjs --app-dir dist/app
       - name: Stalled node-pty phase fails fast and names the phase
         run: |
+          set -o pipefail
           mkdir -p dist/stall/resources
           printf '#!/bin/sh\nexec sleep 600\n' > dist/stall/orca-ide && chmod +x dist/stall/orca-ide
           start=$(date +%s)
