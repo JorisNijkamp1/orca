@@ -1,0 +1,47 @@
+# Temporary proof for the node-pty floor smoke fix; removed before merge.
+name: tmp node-pty floor smoke proof
+on:
+  push:
+    branches: [brennanb2025/node-pty-floor-fail-fast]
+    paths:
+      [
+        .github/workflows/tmp-node-pty-floor-smoke-proof.yml,
+        config/scripts/desktop-distribution/runtime-verification/**
+      ]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            asset: orca-linux.AppImage
+          - os: ubuntu-24.04-arm
+            asset: orca-linux-arm64.AppImage
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract the released packaged app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.4.277 -R "$GITHUB_REPOSITORY" -p '${{ matrix.asset }}' -D "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/${{ matrix.asset }}"
+          (cd "$RUNNER_TEMP" && "./${{ matrix.asset }}" --appimage-extract >/dev/null)
+          mkdir -p dist && mv "$RUNNER_TEMP/squashfs-root" dist/app
+          ls dist/app/orca-ide dist/app/resources/node_modules/node-pty
+      - name: Real smoke passes
+        run: time node config/scripts/desktop-distribution/runtime-verification/run-linux-packaged-node-pty-floor-smoke.mjs --app-dir dist/app
+      - name: Stalled node-pty phase fails fast and names the phase
+        run: |
+          mkdir -p dist/stall/resources
+          printf '#!/bin/sh\nexec sleep 600\n' > dist/stall/orca-ide && chmod +x dist/stall/orca-ide
+          start=$(date +%s)
+          if node config/scripts/desktop-distribution/runtime-verification/run-linux-packaged-node-pty-floor-smoke.mjs --app-dir dist/stall 2>&1 | tee "$RUNNER_TEMP/stall.log"; then echo "expected failure"; exit 1; fi
+          elapsed=$(( $(date +%s) - start )); echo "failed after ${elapsed}s"
+          grep -q 'phase-failed: phase=node-pty-load status=124' "$RUNNER_TEMP/stall.log"
+          [ "$elapsed" -lt 120 ]
+          test -z "$(docker ps -q)"

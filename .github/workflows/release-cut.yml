@@ -1295,7 +1295,8 @@ jobs:
         if: matrix.platform == 'linux-x64' || matrix.platform == 'linux-arm64'
         uses: nick-fields/retry@v4
         with:
-          timeout_minutes: 10
+          # Why: backstop only; the smoke's per-phase limits fail a stall in about a minute.
+          timeout_minutes: 8
           max_attempts: 3
           retry_wait_seconds: 30
           command: >-
